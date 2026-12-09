@@ -183,10 +183,11 @@ Open **`http://localhost:3000`** in your browser.
 
 ## Implementation Notes
 
+* **Interactive Kanban Board & View Toggle:** Users can switch seamlessly between a 3-column Kanban Board (`To Do`, `In Progress`, `Done`) and a List View. Dragging a task card into any target column (empty or populated) activates a visual drop-zone indicator and updates Redux immediately via optimistic UI updates, automatically rolling back if `PUT /api/tasks/:id` fails.
 * **Ownership & IDOR Protection:** Every project and task endpoint validates `ObjectId` format and verifies that `project.owner` matches `req.userId` before reading, mutating, or deleting data (returning `403 Forbidden` on unauthorized access).
 * **Cascading Deletes & Aggregation:** Deleting a project triggers a Mongoose `pre('deleteOne')` document hook to remove orphaned tasks. `GET /api/projects` uses a MongoDB aggregation pipeline (`$group`) to compute `totalTasks` and `completedTasks` per project in a single query.
 * **Server-Side Filtering & Sorting:** Task status filters (`todo`, `in-progress`, `done`) and due-date sorting (`asc` / `desc`) are executed directly in MongoDB using a compound index `{ project: 1, status: 1, dueDate: 1 }`.
 * **Session Hydration & Route Guards:** On browser refresh, `ReduxProvider` dispatches `loadUser` (`GET /api/auth/me`) to restore auth state before `<ProtectedRoute>` renders protected views. An Axios response interceptor automatically clears stale tokens and redirects to `/login` on `401 Unauthorized` responses.
-* **Custom Accessible UI Controls:** Built modular, dependency-free `DatePicker` and `StatusSelect` components with keyboard (`Escape`) and outside-click dismissal, plus automatic red overdue highlighting (`dueDate < now && status !== 'done'`).
+* **Custom Accessible UI Controls:** Built modular, dependency-free `KanbanBoard` `DatePicker` and `StatusSelect` components with keyboard (`Escape`) and outside-click dismissal, plus automatic red overdue highlighting (`dueDate < now && status !== 'done'`).
 
 

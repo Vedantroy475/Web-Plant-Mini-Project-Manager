@@ -15,11 +15,14 @@ import {
   Clock,
   Circle,
   X,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Navbar from '@/components/Navbar';
 import StatusSelect from '@/components/StatusSelect';
 import DatePicker from '@/components/DatePicker';
+import KanbanBoard from '@/components/KanbanBoard';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchProjects } from '@/store/slices/projectSlice';
 import {
@@ -29,6 +32,7 @@ import {
   deleteTask,
   setStatusFilter,
   setSortOrder,
+  optimisticMoveTask,
   Task,
   TaskStatus,
   StatusFilter,
@@ -40,6 +44,8 @@ const STATUS_TABS: { label: string; value: StatusFilter }[] = [
   { label: 'In Progress', value: 'in-progress' },
   { label: 'Done', value: 'done' },
 ];
+
+type ViewMode = 'board' | 'list';
 
 function ProjectDetailContent() {
   const params = useParams<{ id: string }>();
@@ -56,6 +62,9 @@ function ProjectDetailContent() {
     sortOrder,
     loading,
   } = useAppSelector((state) => state.tasks);
+
+  // View toggle: Board (Kanban) or List
+  const [viewMode, setViewMode] = useState<ViewMode>('board');
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -79,24 +88,31 @@ function ProjectDetailContent() {
       dispatch(
         fetchTasks({
           projectId,
-          status: statusFilter,
+          status: viewMode === 'board' ? 'all' : statusFilter,
           sortBy,
           order: sortOrder,
         })
       );
     }
-  }, [dispatch, projectId, statusFilter, sortBy, sortOrder]);
+  }, [dispatch, projectId, viewMode, statusFilter, sortBy, sortOrder]);
+
+  const handleSwitchView = (mode: ViewMode) => {
+    setViewMode(mode);
+    if (mode === 'board' && statusFilter !== 'all') {
+      dispatch(setStatusFilter('all'));
+    }
+  };
 
   const isOverdue = (task: Task): boolean => {
     if (!task.dueDate || task.status === 'done') return false;
     return new Date(task.dueDate) < new Date();
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (defaultStatus: TaskStatus = 'todo') => {
     setEditingTask(null);
     setTitle('');
     setDescription('');
-    setStatus('todo');
+    setStatus(defaultStatus);
     setDueDate('');
     setIsModalOpen(true);
   };
@@ -130,6 +146,25 @@ function ProjectDetailContent() {
 
     setSubmitting(false);
     setIsModalOpen(false);
+  };
+
+  // Drag-and-drop handler with optimistic UI update + rollback on failure
+  const handleMoveTask = async (taskId: string, newStatus: TaskStatus) => {
+    const existingTask = tasks.find((t) => t._id === taskId);
+    if (!existingTask || existingTask.status === newStatus) return;
+
+    const previousStatus = existingTask.status;
+
+    // 1. Move card immediately in Redux
+    dispatch(optimisticMoveTask({ id: taskId, status: newStatus }));
+
+    // 2. Persist change to backend
+    const result = await dispatch(updateTask({ id: taskId, status: newStatus }));
+
+    // 3. Roll back if the API request failed
+    if (updateTask.rejected.match(result)) {
+      dispatch(optimisticMoveTask({ id: taskId, status: previousStatus }));
+    }
   };
 
   const handleDeleteTask = async (task: Task) => {
@@ -193,7 +228,7 @@ function ProjectDetailContent() {
               </div>
 
               <button
-                onClick={openCreateModal}
+                onClick={() => openCreateModal('todo')}
                 className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors"
               >
                 <Plus className="h-4 w-4" />
@@ -202,26 +237,58 @@ function ProjectDetailContent() {
             </div>
           </div>
 
-          {/* Filter & Sort Control Bar */}
+          {/* View Switcher, Filter & Sort Control Bar */}
           <div className="mb-6 flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center">
-            {/* Status Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {STATUS_TABS.map((tab) => {
-                const active = statusFilter === tab.value;
-                return (
-                  <button
-                    key={tab.value}
-                    onClick={() => dispatch(setStatusFilter(tab.value))}
-                    className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Board / List Segmented Toggle */}
+              <div className="inline-flex rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchView('board')}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+                    viewMode === 'board'
+                      ? 'bg-white text-blue-600 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span>Board</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchView('list')}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${
+                    viewMode === 'list'
+                      ? 'bg-white text-blue-600 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                  <span>List</span>
+                </button>
+              </div>
+
+              {/* Status Filter Pills (shown in List View) */}
+              {viewMode === 'list' && (
+                <div className="flex flex-wrap items-center gap-1.5 border-l border-slate-200 pl-3">
+                  {STATUS_TABS.map((tab) => {
+                    const active = statusFilter === tab.value;
+                    return (
+                      <button
+                        key={tab.value}
+                        onClick={() => dispatch(setStatusFilter(tab.value))}
+                        className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Due Date Sort Toggle */}
@@ -238,16 +305,35 @@ function ProjectDetailContent() {
             </button>
           </div>
 
-          {/* Task List */}
+          {/* Content: Loading, Board View, or List View */}
           {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((n) => (
-                <div
-                  key={n}
-                  className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"
-                />
-              ))}
-            </div>
+            viewMode === 'board' ? (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="h-96 animate-pulse rounded-2xl border border-slate-200 bg-white"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white"
+                  />
+                ))}
+              </div>
+            )
+          ) : viewMode === 'board' ? (
+            <KanbanBoard
+              tasks={tasks}
+              onMoveTask={handleMoveTask}
+              onEditTask={openEditModal}
+              onDeleteTask={handleDeleteTask}
+              onAddTask={(defaultStatus) => openCreateModal(defaultStatus)}
+            />
           ) : tasks.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
               <h3 className="text-base font-semibold text-slate-900">No tasks found</h3>
@@ -257,7 +343,7 @@ function ProjectDetailContent() {
                   : 'Get started by adding your first task to this project.'}
               </p>
               <button
-                onClick={openCreateModal}
+                onClick={() => openCreateModal('todo')}
                 className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
               >
                 <Plus className="h-4 w-4" />
