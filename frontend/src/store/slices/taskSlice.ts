@@ -115,6 +115,16 @@ const taskSlice = createSlice({
     setSortBy: (state, action: PayloadAction<'dueDate' | 'createdAt'>) => {
       state.sortBy = action.payload;
     },
+    // Optimistically updates a task's column during drag-and-drop
+    optimisticMoveTask: (
+      state,
+      action: PayloadAction<{ id: string; status: TaskStatus }>
+    ) => {
+      const task = state.items.find((t) => t._id === action.payload.id);
+      if (task) {
+        task.status = action.payload.status;
+      }
+    },
     resetTaskFilters: (state) => {
       state.statusFilter = 'all';
       state.sortBy = 'dueDate';
@@ -142,7 +152,7 @@ const taskSlice = createSlice({
 
       // Create Task
       .addCase(createTask.fulfilled, (state, action: PayloadAction<Task>) => {
-        // Respect active status filter if one is applied
+               // Respect active status filter if one is applied
         if (state.statusFilter === 'all' || state.statusFilter === action.payload.status) {
           state.items.unshift(action.payload);
         }
@@ -155,7 +165,7 @@ const taskSlice = createSlice({
       .addCase(updateTask.fulfilled, (state, action: PayloadAction<Task>) => {
         const index = state.items.findIndex((t) => t._id === action.payload._id);
         if (index !== -1) {
-          // If filtered by status and task moved to a different status, remove from current filtered list
+            // If filtered by status and task moved to a different status, remove from current filtered list
           if (state.statusFilter !== 'all' && state.statusFilter !== action.payload.status) {
             state.items.splice(index, 1);
           } else {
@@ -181,6 +191,7 @@ export const {
   setStatusFilter,
   setSortOrder,
   setSortBy,
+  optimisticMoveTask,
   resetTaskFilters,
   clearTaskError,
 } = taskSlice.actions;
